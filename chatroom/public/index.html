@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>ChatRoom</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface2: #21262d;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #7d8590;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --yellow: #d29922;
+    }
+    html, body { height: 100%; }
+    body { font-family: 'IBM Plex Sans', sans-serif; background: var(--bg); color: var(--text); }
+
+    /* ── LOGIN SCREEN ── */
+    #loginScreen {
+      height: 100vh; display: flex; align-items: center; justify-content: center;
+    }
+    .login-box {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 40px; width: 380px; text-align: center;
+    }
+    .login-logo { font-family: 'IBM Plex Mono', monospace; font-size: 28px; color: var(--accent); margin-bottom: 8px; }
+    .login-sub { color: var(--muted); font-size: 14px; margin-bottom: 28px; }
+    .login-input {
+      width: 100%; padding: 12px 16px; background: var(--surface2);
+      border: 1px solid var(--border); border-radius: 8px;
+      color: var(--text); font-family: 'IBM Plex Sans', sans-serif;
+      font-size: 15px; outline: none; margin-bottom: 12px; transition: border-color 0.2s;
+    }
+    .login-input:focus { border-color: var(--accent); }
+    .login-btn {
+      width: 100%; padding: 12px; background: var(--accent); color: #0d1117;
+      border: none; border-radius: 8px; font-family: 'IBM Plex Sans', sans-serif;
+      font-size: 15px; font-weight: 600; cursor: pointer; transition: opacity 0.15s;
+    }
+    .login-btn:hover { opacity: 0.85; }
+
+    /* ── CHAT LAYOUT ── */
+    #chatScreen { display: none; height: 100vh; flex-direction: row; }
+
+    /* Sidebar */
+    .sidebar {
+      width: 240px; background: var(--surface); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; flex-shrink: 0;
+    }
+    .sidebar-header {
+      padding: 16px; border-bottom: 1px solid var(--border);
+      font-family: 'IBM Plex Mono', monospace; font-size: 16px; color: var(--accent);
+    }
+    .sidebar-section { padding: 12px 16px 6px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
+    .room-list { flex: 1; overflow-y: auto; }
+    .room-item {
+      padding: 8px 16px; cursor: pointer; font-size: 14px; color: var(--muted);
+      display: flex; align-items: center; gap: 8px; transition: background 0.15s;
+      border-radius: 0;
+    }
+    .room-item:hover { background: var(--surface2); color: var(--text); }
+    .room-item.active { background: rgba(88,166,255,0.15); color: var(--accent); }
+    .room-hash { color: var(--border); font-size: 16px; }
+    .room-item.active .room-hash { color: var(--accent); }
+    .add-room-form { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; gap: 8px; }
+    .add-room-input {
+      flex: 1; padding: 7px 10px; background: var(--surface2);
+      border: 1px solid var(--border); border-radius: 6px;
+      color: var(--text); font-family: 'IBM Plex Sans', sans-serif;
+      font-size: 13px; outline: none;
+    }
+    .add-room-btn {
+      padding: 7px 10px; background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 6px; color: var(--accent); cursor: pointer; font-size: 16px;
+      transition: background 0.15s;
+    }
+    .add-room-btn:hover { background: var(--border); }
+    .user-info {
+      padding: 12px 16px; border-top: 1px solid var(--border);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .user-dot { width: 8px; height: 8px; background: var(--green); border-radius: 50%; }
+    .username { font-size: 14px; font-weight: 500; }
+
+    /* Main chat */
+    .chat-main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+    .chat-topbar {
+      padding: 14px 20px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--surface);
+    }
+    .chat-room-name { font-size: 15px; font-weight: 600; }
+    .online-count { font-size: 12px; color: var(--muted); }
+
+    /* Messages */
+    .messages {
+      flex: 1; overflow-y: auto; padding: 20px;
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .msg { display: flex; gap: 10px; padding: 4px 0; }
+    .msg-avatar {
+      width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 700; font-family: 'IBM Plex Mono', monospace;
+    }
+    .msg-body { flex: 1; }
+    .msg-header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 3px; }
+    .msg-username { font-size: 14px; font-weight: 600; }
+    .msg-time { font-size: 11px; color: var(--muted); font-family: 'IBM Plex Mono', monospace; }
+    .msg-text { font-size: 14px; line-height: 1.6; color: #c9d1d9; }
+    .msg.mine .msg-username { color: var(--accent); }
+    .system-msg {
+      text-align: center; font-size: 12px; color: var(--muted);
+      padding: 4px 0; font-style: italic;
+    }
+    .typing-indicator { padding: 6px 20px; font-size: 12px; color: var(--muted); font-style: italic; min-height: 24px; }
+
+    /* Input */
+    .chat-input-wrap {
+      padding: 16px 20px; border-top: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .chat-input-row { display: flex; gap: 10px; }
+    .chat-input {
+      flex: 1; padding: 12px 16px; background: var(--surface2);
+      border: 1px solid var(--border); border-radius: 8px;
+      color: var(--text); font-family: 'IBM Plex Sans', sans-serif;
+      font-size: 14px; outline: none; transition: border-color 0.2s;
+    }
+    .chat-input:focus { border-color: var(--accent); }
+    .chat-input::placeholder { color: var(--muted); }
+    .send-btn {
+      padding: 12px 20px; background: var(--accent); color: #0d1117;
+      border: none; border-radius: 8px; font-family: 'IBM Plex Sans', sans-serif;
+      font-size: 14px; font-weight: 600; cursor: pointer; transition: opacity 0.15s;
+    }
+    .send-btn:hover { opacity: 0.85; }
+
+    @media (max-width: 640px) {
+      .sidebar { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="loginScreen">
+  <div class="login-box">
+    <div class="login-logo">// ChatRoom</div>
+    <div class="login-sub">Enter a username to join the chat</div>
+    <input class="login-input" id="usernameInput" placeholder="Your username" maxlength="20"/>
+    <button class="login-btn" onclick="joinChat()">Join Chat →</button>
+  </div>
+</div>
+
+<!-- CHAT -->
+<div id="chatScreen">
+  <div class="sidebar">
+    <div class="sidebar-header">// ChatRoom</div>
+    <div class="sidebar-section">Rooms</div>
+    <div class="room-list" id="roomList"></div>
+    <div class="add-room-form">
+      <input class="add-room-input" id="newRoomInput" placeholder="new-room"/>
+      <button class="add-room-btn" onclick="createRoom()">+</button>
+    </div>
+    <div class="user-info">
+      <div class="user-dot"></div>
+      <div class="username" id="displayUsername"></div>
+    </div>
+  </div>
+  <div class="chat-main">
+    <div class="chat-topbar">
+      <div class="chat-room-name" id="chatRoomName"># general</div>
+      <div class="online-count" id="onlineCount">0 online</div>
+    </div>
+    <div class="messages" id="messages"></div>
+    <div class="typing-indicator" id="typingEl"></div>
+    <div class="chat-input-wrap">
+      <div class="chat-input-row">
+        <input class="chat-input" id="msgInput" placeholder="Message #general..."/>
+        <button class="send-btn" onclick="sendMessage()">Send</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const socket = io();
+  let username = '', currentRoom = 'general';
+  const avatarColors = ['#58a6ff','#3fb950','#d29922','#f78166','#bc8cff','#79c0ff'];
+
+  function colorForUser(name) {
+    let h = 0;
+    for (let i = 0; i < name.length; i++) h = name.charCodeAt(i) + ((h << 5) - h);
+    return avatarColors[Math.abs(h) % avatarColors.length];
+  }
+
+  // ── JOIN ──
+  function joinChat() {
+    const val = document.getElementById('usernameInput').value.trim();
+    if (!val || val.length < 2) return alert('Username must be at least 2 characters');
+    username = val;
+    document.getElementById('loginScreen').style.display = 'none';
+    document.getElementById('chatScreen').style.display = 'flex';
+    document.getElementById('displayUsername').textContent = username;
+    loadRooms();
+    joinRoom('general');
+  }
+
+  document.getElementById('usernameInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') joinChat();
+  });
+
+  // ── ROOMS ──
+  async function loadRooms() {
+    const rooms = await fetch('/api/rooms').then(r => r.json());
+    const list = document.getElementById('roomList');
+    list.innerHTML = rooms.map(r => `
+      <div class="room-item ${r.id === currentRoom ? 'active' : ''}" onclick="joinRoom('${r.id}')" id="room-${r.id}">
+        <span class="room-hash">#</span>${r.name}
+      </div>`).join('');
+  }
+
+  async function createRoom() {
+    const name = document.getElementById('newRoomInput').value.trim();
+    if (!name) return;
+    const res = await fetch('/api/rooms', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name }) });
+    if (res.ok) { document.getElementById('newRoomInput').value = ''; loadRooms(); }
+    else { const e = await res.json(); alert(e.error); }
+  }
+
+  function joinRoom(roomId) {
+    currentRoom = roomId;
+    document.getElementById('chatRoomName').textContent = '# ' + roomId;
+    document.getElementById('msgInput').placeholder = `Message #${roomId}...`;
+    document.querySelectorAll('.room-item').forEach(el => el.classList.remove('active'));
+    const ri = document.getElementById('room-' + roomId);
+    if (ri) ri.classList.add('active');
+    document.getElementById('messages').innerHTML = '';
+    socket.emit('joinRoom', { username, roomId });
+  }
+
+  // ── MESSAGES ──
+  function sendMessage() {
+    const text = document.getElementById('msgInput').value.trim();
+    if (!text) return;
+    socket.emit('sendMessage', { text });
+    document.getElementById('msgInput').value = '';
+    socket.emit('stopTyping');
+  }
+
+  document.getElementById('msgInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+
+  let typingTimeout;
+  document.getElementById('msgInput').addEventListener('input', () => {
+    socket.emit('typing');
+    clearTimeout(typingTimeout);
+    typingTimeout = setTimeout(() => socket.emit('stopTyping'), 2000);
+  });
+
+  function appendMessage(msg, isMine) {
+    const el = document.createElement('div');
+    el.className = 'msg' + (isMine ? ' mine' : '');
+    const color = colorForUser(msg.username);
+    const initial = msg.username[0].toUpperCase();
+    const time = new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    el.innerHTML = `
+      <div class="msg-avatar" style="background:${color}20;color:${color}">${initial}</div>
+      <div class="msg-body">
+        <div class="msg-header">
+          <span class="msg-username" style="color:${color}">${msg.username}</span>
+          <span class="msg-time">${time}</span>
+        </div>
+        <div class="msg-text">${msg.text}</div>
+      </div>`;
+    const msgs = document.getElementById('messages');
+    msgs.appendChild(el);
+    msgs.scrollTop = msgs.scrollHeight;
+  }
+
+  function appendSystem(text) {
+    const el = document.createElement('div');
+    el.className = 'system-msg';
+    el.textContent = text;
+    const msgs = document.getElementById('messages');
+    msgs.appendChild(el);
+    msgs.scrollTop = msgs.scrollHeight;
+  }
+
+  // ── SOCKET EVENTS ──
+  socket.on('history', msgs => msgs.forEach(m => appendMessage(m, m.username === username)));
+  socket.on('newMessage', msg => appendMessage(msg, msg.username === username));
+  socket.on('userJoined', ({ username: u }) => u !== username && appendSystem(`${u} joined the room`));
+  socket.on('userLeft',   ({ username: u }) => appendSystem(`${u} left the room`));
+  socket.on('roomUsers',  users => document.getElementById('onlineCount').textContent = users.length + ' online');
+
+  const typers = new Set();
+  socket.on('userTyping', u => {
+    typers.add(u);
+    updateTyping();
+  });
+  socket.on('userStoppedTyping', u => {
+    typers.delete(u);
+    updateTyping();
+  });
+  function updateTyping() {
+    const arr = [...typers];
+    if (arr.length === 0) document.getElementById('typingEl').textContent = '';
+    else if (arr.length === 1) document.getElementById('typingEl').textContent = arr[0] + ' is typing...';
+    else document.getElementById('typingEl').textContent = arr.join(', ') + ' are typing...';
+  }
+</script>
+</body>
+</html>
